@@ -4,7 +4,7 @@
 
 ## 体验演示
 
-在仓库首页进入 **Deployments → github-pages** 打开演示。也可以在本机运行以下命令，然后用浏览器打开 `dist/index.html`。生成演示只需要 Python 3.9 或以上版本。
+[打开机票走势演示](https://ricardo-kaka1.github.io/farewatch/)。也可以在本机运行以下命令，然后用浏览器打开 `dist/index.html`。生成演示只需要 Python 3.9 或以上版本。
 
 ```sh
 python3 -m farewatch.demo
