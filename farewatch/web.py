@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .source import fetch
+from .web_alerts import WebAlerts
 
 CST = ZoneInfo("Asia/Shanghai")
 REFRESH = 2 * 60 * 60
@@ -82,6 +83,7 @@ class Monitor:
               CREATE TABLE IF NOT EXISTS searches(
                 owner TEXT, route INTEGER, PRIMARY KEY(owner,route));
             """)
+        self.alerts = WebAlerts(self.path, self.db)
 
     @contextmanager
     def db(self):
@@ -133,6 +135,7 @@ class Monitor:
         with self.db() as db:
             if rows:
                 db.execute("INSERT INTO quotes VALUES(?,?,?)",(r["id"],at,json.dumps(rows,ensure_ascii=False)))
+                self.alerts.enqueue(db,r,at,rows,datetime.fromtimestamp(at,CST).isoformat(timespec="seconds"))
             db.execute("UPDATE routes SET checked=?,next_run=?,requested=0,error=? WHERE id=?",
                        (at,at+self.interval,error,r["id"]))
         return True
@@ -140,7 +143,9 @@ class Monitor:
     def worker(self):
         while True:
             self.wake.clear()
-            if not self.once():
+            collected = self.once()
+            self.alerts.drain()
+            if not collected:
                 self.wake.wait(10)
 
     def subscribe(self, owner, data):
@@ -189,6 +194,8 @@ class Monitor:
         with self.db() as db:
             db.execute("DELETE FROM watches WHERE owner=? AND route=? AND flight=?",
                        (owner,data["route"],data["flight"]))
+            db.execute("DELETE FROM alert_queue WHERE owner=? AND route=? AND flight=?",
+                       (owner,data["route"],data["flight"]))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -224,6 +231,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < size <= 16000:
                     raise ValueError("请求大小无效")
                 data = json.loads(self.rfile.read(size))
+                if path == "/api/robot":
+                    return self.reply(200,api.alerts.configure(owner,data))
+                if path == "/api/robot/test":
+                    return self.reply(200,api.alerts.test(owner))
+                if path == "/api/robot/remove":
+                    return self.reply(200,api.alerts.forget(owner))
                 if path == "/api/search":
                     return self.reply(200,api.search(owner,data))
                 if path == "/api/watch":
@@ -239,6 +252,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200,dict(cities=CITIES,today=today().isoformat()))
             if path == "/api/watches":
                 return self.reply(200,api.watches(owner))
+            if path == "/api/robot":
+                return self.reply(200,api.alerts.status(owner))
             if re.fullmatch(r"/api/result/[0-9]+",path):
                 return self.reply(200,api.result(owner,int(path.rsplit("/",1)[1])))
             return self.reply(404,{})

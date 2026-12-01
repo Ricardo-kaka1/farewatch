@@ -6,19 +6,36 @@ import json
 import os
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+urlopen = build_opener(NoRedirect()).open
 
 
 class Rejected(RuntimeError):
     """The robot explicitly rejected the message, so retrying is safe."""
 
 
-def send(message):
-    parts = urlsplit(os.environ["DINGTALK_WEBHOOK"])
+def robot_address(webhook):
+    parts = urlsplit(webhook)
     query = dict(parse_qsl(parts.query))
-    if (parts.scheme, parts.netloc, parts.path) != ("https", "oapi.dingtalk.com", "/robot/send") or not query.get("access_token"):
+    if ((parts.scheme, parts.netloc, parts.path) != ("https", "oapi.dingtalk.com", "/robot/send")
+            or not query.get("access_token") or parts.fragment):
         raise ValueError("钉钉机器人地址格式无效")
-    secret = os.environ.get("DINGTALK_SECRET")
+    return parts, {"access_token": query["access_token"]}
+
+
+def send(message):
+    send_to(os.environ["DINGTALK_WEBHOOK"], os.environ.get("DINGTALK_SECRET"), message)
+
+
+def send_to(webhook, secret, message):
+    parts, query = robot_address(webhook)
     if secret:
         stamp = str(int(time.time() * 1000))
         digest = hmac.new(secret.encode(), (stamp + "\n" + secret).encode(), hashlib.sha256)

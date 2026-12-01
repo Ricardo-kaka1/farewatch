@@ -4,6 +4,7 @@
 <style>
 :root{font:16px/1.6 "Inter","PingFang SC","Microsoft YaHei",sans-serif;color:#193a39;background:#f4f8f6;--green:#086850;--line:#c8d9cf}*{box-sizing:border-box}body{margin:0}main,header{max-width:1080px;margin:auto;padding:0 clamp(16px,4vw,44px)}header{display:flex;align-items:center;justify-content:space-between;height:72px;border-bottom:1px solid var(--line)}header b{letter-spacing:.11em}header span,.muted{color:#526962}.shell{padding:38px 0 55px}h1{font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.06em;line-height:1.15;margin:0 0 18px}h2{font-size:1.2rem;margin:0 0 12px}h3{font-size:1.05rem;margin:0}nav{display:flex;gap:6px;margin-bottom:18px}button,input{font:inherit}button{cursor:pointer;border:1px solid var(--line);background:white;color:#174638;border-radius:6px;padding:8px 15px}button.active,button.primary{background:var(--green);border-color:var(--green);color:#fff}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible{outline:3px solid #459bdf;outline-offset:2px}
 .panel,.card{background:white;border:1px solid var(--line);border-radius:12px;padding:clamp(16px,3vw,26px);margin-bottom:18px}form{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end}label{display:grid;gap:5px;font-size:.91rem;font-weight:600}input:not([type=checkbox]){border:1px solid #a9bdb3;border-radius:6px;height:43px;padding:6px 10px;min-width:0;width:100%;background:#fff;color:#193a39}form button{min-height:43px}.bar{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.bar label{max-width:100%}.notes{font-size:.91rem;color:#526962}.row{display:grid;grid-template-columns:24px 1.4fr 1.3fr .9fr;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #dde6e1}.row input{width:18px;height:18px;accent-color:var(--green)}.val{text-align:right}.fare{font-size:1.25rem;color:#07674f}.row small{display:block;color:#526962;font-weight:400}.measure{font-size:1.7rem;color:#07674f}.points{list-style:none;padding:0;margin:6px 0}.points li{display:flex;gap:20px;border-bottom:1px solid #e4ece7;padding:5px 0;font-variant-numeric:tabular-nums}.msg{min-height:1.4em;margin:10px 0;color:#315d50}.card summary{cursor:pointer}.card p{margin:6px 0}.warning{color:#914616}[hidden]{display:none!important}@media(max-width:720px){form{grid-template-columns:1fr 1fr}.row{grid-template-columns:22px 1fr auto}.legs{grid-column:2/4;grid-row:2}.shell{padding-top:26px}.row small{font-size:.83rem}}
+.robotform{display:grid;grid-template-columns:1fr;gap:12px;max-width:640px;margin:14px 0}.check{display:flex;align-items:center;gap:8px}.check input{width:18px;height:18px;accent-color:var(--green)}.actions{display:flex;gap:8px;flex-wrap:wrap}.robotstatus{color:var(--green);font-weight:600}#robotDetails summary{cursor:pointer}
 </style></head><body><header><b>FAREWATCH</b><span>航班价格监测</span></header><main><div class="shell"><h1>航班价格监测</h1>
 <nav aria-label="功能"><button id="findTab" class="active">查航班</button><button id="watchTab">我的监测</button></nav>
 <div id="findPane"><div class="panel"><form id="search"><label>出发地<input id="origin" list="cities" autocomplete="off" placeholder="城市或机场代码" required></label>
@@ -11,7 +12,17 @@
 <label>出发日期<input id="day" type="date" required></label><button id="submit" class="primary">查询航班</button></form><datalist id="cities"></datalist>
 <p class="notes">当前数据源为飞猪国内单程。票面价不含税费，机建燃油单列。</p></div>
 <section id="results" class="panel" hidden><div class="bar"><h2 id="routeLabel">查询结果</h2><label>筛选航班号<input id="filter" type="search" placeholder="可输入多个，用空格分隔"></label></div><p id="stamp" class="notes"></p><div class="bar"><span id="count"></span><button id="save" class="primary" disabled>开始监测</button></div><div id="list"></div></section></div>
-<div id="watchPane" hidden><section class="panel"><h2>我的监测</h2><p class="notes">服务运行期间每两小时复查。记录保存在当前浏览器对应的清单中，关闭页面后仍可继续采集。</p><div id="watchList"></div></section></div>
+<div id="watchPane" hidden><section class="panel" aria-labelledby="robotTitle">
+<div class="bar"><h2 id="robotTitle">钉钉降价提醒</h2><span id="robotState" class="robotstatus"></span></div>
+<p class="notes">适用于此浏览器关注的全部航班。某班票面价低于关注以来的最低价时，向你的钉钉群发消息。</p>
+<details id="robotDetails"><summary>设置群机器人</summary><form id="robotForm" class="robotform" autocomplete="off">
+<label>机器人 Webhook<input id="hook" type="password" autocomplete="off" placeholder="粘贴钉钉群机器人的完整地址"></label>
+<label>加签密钥（可选）<input id="sign" type="password" autocomplete="off" placeholder="仅在机器人开启加签时填写"></label>
+<small class="notes" id="robotHint"></small><label class="check"><input id="robotOn" type="checkbox" checked>启用降价提醒</label>
+<div class="actions"><button class="primary" id="robotSave">保存设置</button><button type="button" id="robotDelete" hidden>移除机器人</button></div></form></details>
+<div class="actions"><button type="button" id="robotTest" hidden>向群里发送测试消息</button></div>
+<p id="robotReceipt" class="notes" role="status"></p></section>
+<section class="panel"><h2>我的监测</h2><p class="notes">服务运行期间每两小时复查。记录保存在当前浏览器对应的清单中，关闭页面后仍可继续采集。</p><div id="watchList"></div></section></div>
 <p class="msg" id="msg" role="status"></p></div></main>
 <script>
 "use strict";
@@ -58,6 +69,28 @@ by("search").onsubmit=async e=>{
  }catch(err){failure(err)}finally{if(n===epoch)by("submit").disabled=false}
 };
 by("filter").oninput=()=>{if(current)showResult()};
+let robot={configured:false,enabled:false};
+function showRobot(state, reset=false){
+ robot=state;
+ by("robotState").textContent=!state.configured?"未配置":state.enabled?"提醒已开启":"提醒已暂停";
+ by("robotReceipt").textContent=state.feedback?new Date(state.feedback_at*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+"　"+state.feedback:"";
+ by("robotDelete").hidden=by("robotTest").hidden=!state.configured;
+ by("hook").required=!state.configured;
+ by("robotHint").textContent=state.configured?"已有凭据已保存。两个输入框留空可保留原设置；更换地址时，请一并填写新机器人的加签密钥（如有）。":"使用自定义关键词的机器人，请将关键词设为「机票监测」。";
+ if(reset){by("robotOn").checked=state.configured?state.enabled:true;by("hook").value="";by("sign").value=""}
+}
+async function changeRobot(button,path,data){
+ button.disabled=true;
+ try{
+  const state=await api(path,data);showRobot(state,true);
+  by("robotDetails").open=false;
+  displayWatches(await api("/api/watches"));
+  tell(path==="/api/robot/test"?state.feedback:path.endsWith("remove")?"已移除机器人。":"已保存机器人设置。");
+ }catch(e){failure(e)}finally{button.disabled=false}
+}
+by("robotForm").onsubmit=e=>{e.preventDefault();changeRobot(by("robotSave"),"/api/robot",{webhook:by("hook").value.trim(),secret:by("sign").value.trim(),enabled:by("robotOn").checked})};
+by("robotTest").onclick=()=>{if(by("hook").value||by("sign").value){tell("请先保存新的机器人设置，再发送测试。");return}changeRobot(by("robotTest"),"/api/robot/test",{})};
+by("robotDelete").onclick=()=>{if(confirm("移除此浏览器保存的钉钉机器人？"))changeRobot(by("robotDelete"),"/api/robot/remove",{})};
 function displayWatches(subs){
  const list=by("watchList");list.replaceChildren();
  if(!subs.length)list.append(elem("p","还没有关注的航班。在“查航班”中查询行程，勾选想跟踪的航班即可。"));
@@ -68,6 +101,7 @@ function displayWatches(subs){
   const recent=s.history.at(-1),last=recent?.fare,values=s.history.filter(p=>p.fare!=null).map(p=>p.fare);
   const change=last!=null&&values.length>1?last-values[values.length-2]:null;
   card.append(top,elem("p",s.flight.split("+").join(" → ")+" · 飞猪"),elem("b",last==null?"最近采集未见该航班":money(last),"measure"));
+  if(!s.expired)card.append(elem("small",robot.enabled?"钉钉 · 新低价提醒已开启":"钉钉 · 提醒未开启","notes"));
   const info=[last!=null?"机建燃油 "+money(recent.fee):"",values.length?"监测最低 "+money(Math.min(...values)):"",change==null?"":change===0?"与上次报价持平":("较上次"+(change<0?"下降 ":"上涨 ")+money(Math.abs(change)))];
   card.append(elem("p",info.filter(Boolean).join("　"),"notes"),elem("p","最近复查 "+(s.checked||"待采集")+(s.expired?" · 已过出发日":""),"notes"));
   if(s.error)card.append(elem("p",s.error+"，上方保留最近成功结果","warning"));
@@ -76,9 +110,13 @@ function displayWatches(subs){
   details.append(points);card.append(details);list.append(card)
  }
 }
-async function switchTab(next){tab=next;tell("");by("findPane").hidden=next!=="find";by("watchPane").hidden=next!=="watch";by("findTab").classList.toggle("active",next==="find");by("watchTab").classList.toggle("active",next==="watch");if(next==="watch")displayWatches(await api("/api/watches"))}
+async function refreshWatches(reset=false){
+ const [settings,items]=await Promise.all([api("/api/robot"),api("/api/watches")]);
+ showRobot(settings,reset);displayWatches(items)
+}
+async function switchTab(next){tab=next;tell("");by("findPane").hidden=next!=="find";by("watchPane").hidden=next!=="watch";by("findTab").classList.toggle("active",next==="find");by("watchTab").classList.toggle("active",next==="watch");if(next==="watch")await refreshWatches(true)}
 by("findTab").onclick=()=>switchTab("find").catch(failure);by("watchTab").onclick=()=>switchTab("watch").catch(failure);
 by("save").onclick=async()=>{by("save").disabled=true;try{await api("/api/watch",{route:current.id,flights:[...picks]});picks.clear();showResult();await switchTab("watch");tell("已保存，后续报价会出现在价格记录中。")}catch(e){failure(e);updateSave()}};
 api("/api/config").then(c=>{names=Object.fromEntries(Object.entries(c.cities).map(([a,b])=>[b,a]));for(const [name,code] of Object.entries(c.cities))by("cities").append(new Option(code,name));by("day").min=c.today;by("day").value=c.today}).catch(failure);
-setInterval(()=>{if(tab==="watch"&&!document.hidden&&!by("watchList").querySelector("details[open]"))api("/api/watches").then(displayWatches).catch(failure)},30000);
+setInterval(()=>{if(tab==="watch"&&!document.hidden&&!by("watchList").querySelector("details[open]"))refreshWatches().catch(failure)},30000);
 </script></body></html>
