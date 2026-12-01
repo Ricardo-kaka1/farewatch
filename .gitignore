@@ -7,3 +7,4 @@ history/
 /report.html
 dist/
 .DS_Store
+local-data/
