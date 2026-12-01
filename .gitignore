@@ -4,6 +4,6 @@ __pycache__/
 .env*
 monitor.json
 history/
-report.html
+/report.html
 dist/
 .DS_Store

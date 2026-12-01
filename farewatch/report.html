@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farewatch · 机票观察</title>
+<style>
+:root{color-scheme:light;font:16px/1.6 Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:#142e43;background:#f1f5f7}
+*{box-sizing:border-box}body{margin:0}main{max-width:1020px;margin:auto;padding:24px clamp(16px,4vw,42px) 60px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #aebfc8;padding-bottom:13px}
+header strong{letter-spacing:.08em}header span,small,.muted{color:#526775;font-size:.9rem}
+h1{font-size:clamp(2rem,5vw,3.8rem);margin:24px 0 8px;letter-spacing:-.05em;line-height:1.25}h2{font-size:1.15rem;margin:0 0 12px}
+.controls, .metrics{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0}label{display:grid;gap:4px;font-size:.9rem;font-weight:600}
+select{font:inherit;padding:8px 30px 8px 10px;border:1px solid #9eb1be;border-radius:5px;background:white;color:inherit}
+.metrics article{flex:1;min-width:135px;padding:16px;background:#15364a;color:white;border-radius:7px}.metrics b{display:block;font-size:1.8rem;font-variant-numeric:tabular-nums}
+section{background:white;border:1px solid #cbd8df;border-radius:8px;padding:clamp(14px,3vw,28px);margin:18px 0}
+#chart{width:100%;height:180px;display:block}.edge{display:flex;justify-content:space-between}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:10px 8px;border-bottom:1px solid #d8e2e6;vertical-align:top}td:last-child,th:last-child{white-space:nowrap}
+button{font:inherit;cursor:pointer;background:none;border:0;color:#006755;padding:0;text-decoration:underline;text-underline-offset:3px}.status{color:#8b3f08}
+summary{cursor:pointer;margin:12px 0}#context{margin-top:0}caption{text-align:left}a{color:#006755}
+</style><main><header><strong>FAREWATCH</strong><span id="mode"></span></header>
+<h1 id="title"></h1><p id="context" class="muted"></p>
+<div class="controls"><label>出发日期<select id="day"></select></label><label>观察对象<select id="flight"></select></label></div>
+<div class="metrics" aria-live="polite"><article>最近成功报价<b id="latest"></b></article><article>监测以来最低<b id="minimum"></b></article></div>
+<section><h2>票面价走势</h2><p id="fresh" class="muted"></p><p id="status" class="status" role="status"></p>
+<svg id="chart" role="img" aria-label="票面价走势图，下方有逐次记录" viewBox="0 0 720 180"></svg><div class="edge muted"><span id="start"></span><span id="end"></span></div>
+<details><summary>逐次报价</summary><div id="observations"></div></details></section>
+<section><h2>最近成功采集的行程</h2><div class="scroll"><table><thead><tr><th>航班组合</th><th>各段起降时间 · 北京时间</th><th>票面价</th><th>机建燃油</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main><script type="application/json" id="data">__PAYLOAD__</script><script>
+"use strict";
+const model=JSON.parse(document.querySelector("#data").textContent);
+const el=id=>document.getElementById(id);
+const set=(id,text)=>{el(id).textContent=text};
+const money=v=>v==null?"—":"¥"+v;
+const stamp=s=>s.slice(0,16).replace("T"," ");
+const days=Object.keys(model.days).sort();
+set("mode",model.demo?"公开演示 · 模拟数据":"个人监测报告");
+set("title",model.title);
+set("context",(model.demo?"虚构行程与报价。":"飞猪单程搜索结果。")+"票面价不含税费，页面单列的机建燃油另计。");
+for(const d of days)el("day").add(new Option(d,d));
+function dayChanged(){
+ const history=model.days[el("day").value]||[];
+ const ids=[...new Set(history.flatMap(s=>s.rows.map(r=>r.id)))].sort();
+ el("flight").replaceChildren(new Option("全航线最低价",""));
+ for(const id of ids)el("flight").add(new Option(id.split("+").join(" → "),id));
+ render();
+}
+function lineChart(points){
+ const chart=el("chart");chart.replaceChildren();
+ const real=points.filter(p=>p.v!==null);
+ if(!real.length)return;
+ const lo=Math.min(...real.map(p=>p.v)),hi=Math.max(...real.map(p=>p.v));
+ const time0=points[0].t,span=points[points.length-1].t-time0;
+ function draw(tag,attrs,content){
+  const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
+  if(content!==undefined)n.textContent=content;
+  chart.append(n);return n;
+ }
+ function y(v){return hi===lo?90:151-122*(v-lo)/(hi-lo)}
+ for(const v of new Set([lo,hi])){
+  draw("line",{x1:55,y1:y(v),x2:700,y2:y(v),stroke:"#d3e0e5"});
+  draw("text",{x:0,y:y(v)+4,fill:"#49616e","font-size":14},money(v));
+ }
+ let last=null;
+ for(const p of points){
+  if(p.v===null){last=null;continue}
+  const x=span?60+635*(p.t-time0)/span:372;
+  if(last)draw("line",{x1:last.x,y1:last.y,x2:x,y2:y(p.v),stroke:"#00826b","stroke-width":3});
+  const dot=draw("circle",{cx:x,cy:y(p.v),r:4,fill:"#006c59"});
+  const title=document.createElementNS(chart.namespaceURI,"title");title.textContent=p.label+"  "+money(p.v);dot.append(title);
+  last={x,y:y(p.v)};
+ }
+}
+function render(){
+ const history=model.days[el("day").value]||[],id=el("flight").value;
+ const success=history.filter(s=>s.rows.length),latest=success.at(-1),last=history.at(-1);
+ function price(s){const fares=s.rows.filter(r=>!id||r.id===id).map(r=>r.fare);return fares.length?Math.min(...fares):null}
+ const points=history.map(s=>({t:Date.parse(s.at),label:stamp(s.at),v:price(s)}));
+ const values=points.filter(p=>p.v!==null).map(p=>p.v);
+ set("latest",latest?money(price(latest)):"—");set("minimum",values.length?money(Math.min(...values)):"—");
+ set("fresh",latest?"最近成功采集于 "+stamp(latest.at)+"（北京时间）":"尚无成功采集");
+ set("status",last?.error?"最近一次采集失败 · "+stamp(last.at)+" · "+last.error:"");
+ set("start",points[0]?.label??"");set("end",points.length>1?points.at(-1).label:"");
+ lineChart(points);el("observations").replaceChildren();
+ for(const [i,p] of points.entries()){
+  const line=document.createElement("div");line.textContent=p.label+"  ·  "+(p.v===null?(history[i].error?"采集失败":"本轮未见该航班"):money(p.v));el("observations").append(line)
+ }
+ const body=el("rows");body.replaceChildren();
+ for(const r of [...(latest?.rows||[])].sort((a,b)=>a.fare-b.fare)){
+  const tr=body.insertRow(),cell=tr.insertCell(),btn=document.createElement("button");
+  btn.textContent=r.id.split("+").join(" → ");btn.onclick=()=>{el("flight").value=r.id;render()};cell.append(btn);
+  const note=document.createElement("div");note.className="muted";note.textContent=[r.kind,...r.via,r.stop||(r.kind==="经停"?"经停地待确认":"")].filter(Boolean).join(" · ");cell.append(note);
+  const times=tr.insertCell();for(const l of r.legs){const s=document.createElement("div");s.textContent=l.number+"  "+stamp(l.dep).slice(5)+" → "+stamp(l.arr).slice(5);times.append(s)}
+  tr.insertCell().textContent=money(r.fare);tr.insertCell().textContent=r.fee==null?"待确认":money(r.fee);
+ }
+}
+el("day").onchange=dayChanged;el("flight").onchange=render;dayChanged();
+</script></html>
