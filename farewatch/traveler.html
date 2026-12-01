@@ -44,7 +44,8 @@ function showResult(){
  by("stamp").textContent=[r.at?"最近成功查价 "+r.at+"（北京时间）":"",r.error?r.error+" · "+r.checked:"",r.pending?"正在读取飞猪，请稍候…":""].filter(Boolean).join("　");
  const filters=by("filter").value.toUpperCase().split(/[\s,，]+/).filter(Boolean);
  const rows=r.rows.filter(v=>!filters.length||filters.some(f=>v.id.includes(f)));
- by("count").textContent=r.pending&&!r.rows.length?"正在查询":rows.length+" 条行程";
+ const noResult=r.error&&!r.rows.length;
+ by("count").textContent=r.pending&&!r.rows.length?"正在查询":noResult?"本轮未取得报价，可重新查询":rows.length+" 条行程";
  const list=by("list");list.replaceChildren();
  for(const v of rows){
   const line=elem("label","","row"),box=document.createElement("input");
@@ -52,6 +53,7 @@ function showResult(){
   box.onchange=()=>{box.checked?picks.add(v.id):picks.delete(v.id);showResult()};
   const desc=elem("span",v.id.split("+").join(" → "));
   desc.append(elem("small",[v.kind,...v.via,v.stop].filter(Boolean).join(" · ")));
+  if(v.ports?.length)desc.append(elem("small",v.ports.join(" → ")));
   const times=elem("span","","legs");for(const leg of v.legs)times.append(elem("small",leg.dep.slice(5).replace("T"," ")+" → "+leg.arr.slice(5).replace("T"," ")));
   const price=elem("span","","val");price.append(elem("b",money(v.fare),"fare"),elem("small","机建燃油 "+money(v.fee)));
   line.append(box,desc,times,price);list.append(line);

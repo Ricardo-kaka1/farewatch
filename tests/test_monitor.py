@@ -83,6 +83,12 @@ class HistoryTest(unittest.TestCase):
 
 
 class ParserTest(unittest.TestCase):
+    def test_separate_next_day_label(self):
+        fields = [(x,"") for x in ["航班号DE1201","起飞时间00:10","到达时间01:20",
+                                    "到达时间为第2天","票价552元"]]
+        row = parse_card(dict(fields=fields,text=""), DAY)
+        self.assertEqual(row["legs"][0]["arr"], "2028-03-18T01:20")
+
     def test_overnight_and_separate_fee(self):
         labels = ["第一程航班号演示DE2072", "第二程航班号演示DE3013",
                   "第一程起飞时间23:15", "第一程到达时间00:20",

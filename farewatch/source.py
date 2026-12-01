@@ -5,9 +5,38 @@ from urllib.parse import urlencode
 
 BASE = "https://sjipiao.fliggy.com/homeow/trip_flight_search.htm"
 
+# Fliggy searches cities. A specific airport in these cities needs a card-level filter.
+AIRPORTS = {
+    "PVG": ("SHA", "浦东"), "SHA": ("SHA", "虹桥"),
+    "PEK": ("BJS", "首都"), "PKX": ("BJS", "大兴"),
+    "TFU": ("CTU", "天府"), "CTU": ("CTU", "双流"),
+}
+
+
+class SearchResultError(ValueError):
+    """A reason from the search results that can be shown to the traveler."""
+
+
+def city_code(airport):
+    return AIRPORTS.get(airport, (airport, None))[0]
+
+
 def search_url(config, day):
-    return BASE + "?" + urlencode(dict(tripType=0, depCity=config["origin"],
-        arrCity=config["destination"], depDate=day))
+    return BASE + "?" + urlencode(dict(tripType=0, depCity=city_code(config["origin"]),
+        arrCity=city_code(config["destination"]), depDate=day))
+
+
+def matches_airports(card, config):
+    for end, label in (("origin", "出发机场"), ("destination", "到达机场")):
+        airport = AIRPORTS.get(config[end])
+        if airport:
+            names = [value for key, value in card["fields"] if key == label]
+            if not names:
+                raise SearchResultError("飞猪未标明行程的" + label + "，暂时无法核对指定机场")
+            endpoint = names[0] if end == "origin" else names[-1]
+            if airport[1] not in endpoint:
+                return False
+    return True
 
 
 def local_stamp(label, day, previous=None):
@@ -39,7 +68,18 @@ def parse_card(card, day):
         if not hit:
             raise ValueError("航班号格式变化")
         codes.append(hit[1])
-    departures, arrivals = values("起飞时间"), values("到达时间")
+    def times(label):
+        times_by_leg = []
+        for field in values(label):
+            if re.search(r"\d{1,2}:\d{2}", field):
+                times_by_leg.append(field)
+            elif times_by_leg and re.search(r"第\d+天", field):
+                times_by_leg[-1] += " " + field
+            else:
+                raise ValueError("起降时刻格式变化")
+        return times_by_leg
+
+    departures, arrivals = times("起飞时间"), times("到达时间")
     if not codes or len(codes) != len(departures) or len(codes) != len(arrivals):
         raise ValueError("航段信息不完整")
     legs = []
@@ -78,9 +118,13 @@ def fetch(browser, config, day):
     try:
         page.goto(search_url(config, day), wait_until="domcontentloaded", timeout=60000)
         cards = page.locator("#J_FlightListBox > .J_FlightItem")
-        page.locator('#J_FlightListBox [aria-label^="票价"]').first.wait_for(timeout=45000)
+        price = page.locator('#J_FlightListBox [aria-label^="票价"]').first
+        invalid_city = page.get_by_text("出发城市三字码或到达城市三字码查不到城市信息",exact=False)
+        price.or_(invalid_city).first.wait_for(timeout=45000)
+        if invalid_city.first.is_visible():
+            raise SearchResultError("飞猪未识别出发地或目的地，请检查城市或机场代码")
         form = page.locator("#J_NeSearch")
-        for key, value in [("depCity",config["origin"]), ("arrCity",config["destination"]),
+        for key, value in [("depCity",city_code(config["origin"])), ("arrCity",city_code(config["destination"])),
                            ("depDate",day)]:
             if form.locator(f'input[name="{key}"]').first.input_value() != value:
                 raise ValueError("搜索表单与查询条件不符")
@@ -89,6 +133,8 @@ def fetch(browser, config, day):
         rows = {}
         for _ in range(100):
             for card in cards.evaluate_all(CARDS):
+                if not matches_airports(card,config):
+                    continue
                 row = parse_card(card, day)
                 signature = (row["id"],row["legs"][0]["dep"],row["legs"][-1]["arr"],
                              tuple(row["via"]),row["fare"],row["fee"])
@@ -105,7 +151,7 @@ def fetch(browser, config, day):
         else:
             raise ValueError("未能读取到列表末尾")
         if not rows:
-            raise ValueError("航班列表为空")
+            raise SearchResultError("飞猪本轮未列出符合所选机场的行程")
         return sorted(rows.values(), key=lambda r:(r["fare"],r["id"]))
     finally:
         page.close()

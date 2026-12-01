@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from .source import fetch
+from .source import SearchResultError, fetch
 from .web_alerts import WebAlerts
 
 CST = ZoneInfo("Asia/Shanghai")
@@ -101,7 +101,7 @@ class Monitor:
             db.execute("INSERT OR IGNORE INTO routes(origin,destination,day) VALUES(?,?,?)",key)
             route = db.execute("SELECT * FROM routes WHERE origin=? AND destination=? AND day=?",key).fetchone()
             db.execute("INSERT OR IGNORE INTO searches VALUES(?,?)",(owner,route["id"]))
-            if time.time()-route["checked"] >= SEARCH_CACHE:
+            if route["error"] or time.time()-route["checked"] >= SEARCH_CACHE:
                 db.execute("UPDATE routes SET requested=1 WHERE id=?", (route["id"],))
         self.wake.set()
         return self.result(owner,route["id"])
@@ -128,6 +128,8 @@ class Monitor:
             if not rows:
                 raise ValueError("没有可确认的报价")
             error = None
+        except SearchResultError as exc:
+            rows, error = [], str(exc)
         except Exception as exc:
             logging.warning("查询失败 %s",type(exc).__name__)
             rows, error = [], "本次未能读取飞猪报价"

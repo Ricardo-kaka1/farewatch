@@ -11,7 +11,7 @@ from farewatch.source import fetch
 
 DAY = "2028-03-17"
 FIXTURE = """
-<form id="J_NeSearch"><input name="depCity" value="TFU"><input name="arrCity" value="XMN">
+<form id="J_NeSearch"><input name="depCity" value="CTU"><input name="arrCity" value="XMN">
 <input name="depDate" value="2028-03-17"></form><h2>最低价格（不含税费）</h2>
 <aside><span aria-label="票价85元">邻近城市 ¥85</span></aside>
 <div id="J_FlightListBox"><div class="J_FlightItem">
@@ -19,6 +19,7 @@ FIXTURE = """
 <span aria-label="第一程起飞时间07:00"></span><span aria-label="第一程到达时间08:30"></span>
 <span aria-label="第二程起飞时间10:00"></span><span aria-label="第二程到达时间12:10"></span>
 <span aria-label="中转城市信息">长沙中转</span><b aria-label="票价620元">620</b> ¥160机建燃油
+<span aria-label="出发机场">天府机场T2</span><span aria-label="到达机场">高崎机场</span>
 </div></div>"""
 
 
@@ -53,7 +54,13 @@ class BrowserTest(unittest.TestCase):
 
     def test_wrong_route_rejected(self):
         with self.assertRaisesRegex(ValueError, "搜索表单"):
-            self.fixture_fetch(FIXTURE.replace('value="TFU"', 'value="CTU"'))
+            self.fixture_fetch(FIXTURE.replace('value="CTU"', 'value="CAN"'))
+
+    def test_sibling_airport_price_excluded(self):
+        card = FIXTURE.split('<div id="J_FlightListBox">',1)[1].split('</div></div>')[0] + '</div>'
+        sibling = card.replace('天府机场','双流机场').replace('票价620元','票价310元')
+        rows = self.fixture_fetch(FIXTURE.replace('</div></div>', '</div>'+sibling+'</div>'))
+        self.assertEqual([r["fare"] for r in rows],[620])
 
     def test_mobile_and_desktop_dashboard(self):
         with TemporaryDirectory() as d:
