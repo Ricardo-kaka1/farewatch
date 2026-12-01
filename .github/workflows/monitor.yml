@@ -1,0 +1,88 @@
+name: Private fare monitor
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Run mode
+        options: [probe, collect, test-message]
+        default: probe
+  schedule:
+    - cron: '17 */2 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: private-fare-history
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || vars.MONITOR_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - name: Record start time
+        run: echo "START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: active
+        run: echo "value=$(python -m farewatch.cli active)" >> "$GITHUB_OUTPUT"
+      - name: Test DingTalk delivery with fictional prices
+        if: inputs.mode == 'test-message'
+        env:
+          DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+        run: python -m farewatch.cli test-message
+      - if: steps.active.outputs.value == 'true' && inputs.mode != 'test-message'
+        run: pip install -r requirements.txt
+      - name: Observe active departures
+        if: steps.active.outputs.value == 'true' && inputs.mode != 'test-message'
+        env:
+          MODE: ${{ inputs.mode }}
+        id: capture
+        continue-on-error: true
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$MODE" == probe ]]; then flags+=(--probe); fi
+          python -m farewatch.cli collect "${flags[@]}"
+      - name: Save private history
+        if: steps.capture.outcome == 'success' || steps.capture.outcome == 'failure'
+        run: bash scripts/save-history.sh
+      - name: Build report from last successful observations
+        if: steps.capture.outcome == 'success' || steps.capture.outcome == 'failure'
+        run: python -m farewatch.cli report
+      - uses: actions/upload-artifact@v4
+        if: steps.capture.outcome == 'success' || steps.capture.outcome == 'failure'
+        with:
+          name: private-fare-report
+          path: report.html
+          overwrite: true
+          retention-days: 7
+      - name: Claim pending low-price messages
+        if: inputs.mode != 'probe' && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure')
+        run: |
+          python -m farewatch.cli claim
+          bash scripts/save-history.sh
+      - name: Send claimed messages
+        id: notify
+        if: inputs.mode != 'probe' && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure')
+        env:
+          DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+        run: python -m farewatch.cli send
+      - name: Save delivery receipts
+        if: always() && (steps.notify.outcome == 'success' || steps.notify.outcome == 'failure')
+        run: bash scripts/save-history.sh
+      - name: Report collection errors
+        if: steps.capture.outcome == 'failure'
+        run: exit 1
+      - name: Estimate runner time
+        if: always() && steps.active.outputs.value == 'true' && inputs.mode != 'test-message'
+        run: |
+          seconds=$(( $(date +%s) - START_EPOCH ))
+          rounded=$(( (seconds + 59) / 60 ))
+          echo "本轮工作步骤用时约 ${seconds} 秒。按相同耗时、每日 12 轮估算约 $((12 * rounded)) 分钟/天。实际用量请查看 GitHub 账单。" >> "$GITHUB_STEP_SUMMARY"
